@@ -1,0 +1,21 @@
+{
+  "name": "Sillychillred's Utility Toolbox",
+  "short_name": "S.U.T",
+  "icons": [
+    {
+      "src": "assets/web-app-manifest-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "assets/web-app-manifest-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "theme_color": "#ff2b2b",
+  "background_color": "#373742",
+  "display": "standalone"
+}
