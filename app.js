@@ -126,7 +126,10 @@
           const fileList = [];
           for await (const fileEntry of dir.values()) {
             if (fileEntry.kind === "file") {
-              fileList.push(fileEntry);
+              fileList.push({
+                handle: fileEntry,
+                name: fileEntry.name,
+              });
               totalFiles++;
             }
           }
@@ -247,6 +250,119 @@
     }
 
     await processNextSubfolder(state);
+  }
+
+  async function processNextSubfolder(state) {
+    if (state.currentIndex >= state.subfolders.length) {
+      logRename("All subfolders processed!", "success");
+      state.finished = true;
+      startRenameBtn.disabled = false;
+      renameProgress.style.width = "100%";
+      return;
+    }
+
+    const sf = state.subfolders[state.currentIndex];
+    const fileCount = sf.files.length;
+
+    if (fileCount === 0) {
+      logRename(`⏭Skipping "${sf.name}" (no files)`, "warning");
+      state.currentIndex++;
+      renameProgress.style.width = `${(state.currentIndex / state.totalSubfolders) * 100}%`;
+      await processNextSubfolder(state);
+      return;
+    }
+
+    const baseName = prompt(
+      `Enter base name for subfolder: "${sf.name}" (${fileCount} files)`,
+      sf.name,
+    );
+    if (baseName === null) {
+      logRename(`Rename cancelled by user.`, "error");
+      state.finished = true;
+      startRenameBtn.disabled = false;
+      return;
+    }
+
+    const cleanBase = baseName.trim() || "unnamed";
+    logRename(`Renaming files in "${sf.name}" with base: "${cleanBase}"`);
+
+    const sortedFiles = [...sf.files].sort((a, b) => {
+      const nameA = a.name || a.file?.name || a;
+      const nameB = b.name || b.file?.name || b;
+      return String(nameA).localeCompare(String(nameB));
+    });
+
+    let renamedCount = 0;
+    let errorCount = 0;
+
+    for (let i = 0; i < sortedFiles.length; i++) {
+      const fileEntry = sortedFiles[i];
+      const fileName = fileEntry.name || fileEntry.file?.name || fileEntry;
+      const fileHandle = fileEntry.handle;
+      const ext = fileName.includes(".") ? "." + fileName.split(".").pop() : "";
+      const seq = String(i).padStart(4, "0");
+      const newName = `${cleanBase}${seq}${ext}`;
+
+      try {
+        if (state.isLegacy || !fileHandle) {
+          logRename(
+            `  ${fileName} → ${newName} (${state.isLegacy ? "legacy" : "no handle"} mode)`,
+          );
+          renamedCount++;
+        } else {
+          if (fileHandle && typeof fileHandle.move === "function") {
+            try {
+              const parentDir = await fileHandle.getParent();
+              if (parentDir) {
+                try {
+                  await parentDir.getFileHandle(newName);
+                  logRename(
+                    `"${newName}" already exists, skipping ${fileName}`,
+                    "warning",
+                  );
+                  errorCount++;
+                  continue;
+                } catch {
+                  // Uhhh
+                }
+                await fileHandle.move(newName);
+                logRename(`  ${fileName} → ${newName}`, "success");
+                renamedCount++;
+              } else {
+                logRename(
+                  `Cannot get parent directory for ${fileName}`,
+                  "error",
+                );
+                errorCount++;
+              }
+            } catch (err) {
+              logRename(`Error moving ${fileName}: ${err.message}`, "error");
+              errorCount++;
+            }
+          } else {
+            logRename(
+              `Cannot rename ${fileName} - handle not available or move not supported`,
+              "error",
+            );
+            errorCount++;
+          }
+        }
+      } catch (err) {
+        logRename(`Error renaming ${fileName}: ${err.message}`, "error");
+        errorCount++;
+      }
+    }
+
+    logRename(
+      `Renamed ${renamedCount} files in "${sf.name}" (${errorCount} errors)`,
+      renamedCount > 0 ? "success" : "error",
+    );
+    state.currentIndex++;
+    renameProgress.style.width = `${(state.currentIndex / state.totalSubfolders) * 100}%`;
+
+    setTimeout(() => {
+      processNextSubfolder(state);
+    }, 100);
   }
 
   async function processNextSubfolder(state) {
