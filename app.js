@@ -138,6 +138,7 @@
             name: dir.name,
             path: subPath,
             files: fileList,
+            parentHandle: handle,
           });
         }
       }
@@ -312,32 +313,47 @@
         } else {
           if (fileHandle && typeof fileHandle.move === "function") {
             try {
-              const parentDir = await fileHandle.getParent();
-              if (parentDir) {
-                try {
-                  await parentDir.getFileHandle(newName);
-                  logRename(
-                    `"${newName}" already exists, skipping ${fileName}`,
-                    "warning",
-                  );
-                  errorCount++;
-                  continue;
-                } catch {
-                  // Uhhh
+              await fileHandle.move(newName);
+              logRename(`${fileName} → ${newName}`, "success");
+              renamedCount++;
+            } catch (moveErr) {
+              logRename(`Direct rename failed, trying alternative...`, "warning");
+              
+              try {
+                let parentDir = null;
+
+                if (sf.parentHandle) {
+                  parentDir = sf.parentHandle;
+                } else if (fileHandle._parent) {
+                  parentDir = fileHandle._parent;
+                } else if (typeof fileHandle.getParent === 'function') {
+                  parentDir = await fileHandle.getParent();
                 }
-                await fileHandle.move(newName);
-                logRename(`  ${fileName} → ${newName}`, "success");
-                renamedCount++;
-              } else {
-                logRename(
-                  `Cannot get parent directory for ${fileName}`,
-                  "error",
-                );
+                
+                if (parentDir) {
+                  try {
+                    await parentDir.getFileHandle(newName);
+                    logRename(
+                      `"${newName}" already exists, skipping ${fileName}`,
+                      "warning",
+                    );
+                    errorCount++;
+                    continue;
+                  } catch {
+                    // Just ignore it
+                  }
+                  
+                  await fileHandle.move(newName);
+                  logRename(`${fileName} → ${newName} (via parent)`, "success");
+                  renamedCount++;
+                } else {
+                  logRename(`Cannot rename ${fileName}: no parent directory available`, "error");
+                  errorCount++;
+                }
+              } catch (altErr) {
+                logRename(`Error renaming ${fileName}: ${altErr.message}`, "error");
                 errorCount++;
               }
-            } catch (err) {
-              logRename(`Error moving ${fileName}: ${err.message}`, "error");
-              errorCount++;
             }
           } else {
             logRename(
@@ -553,7 +569,6 @@
           );
           successCount++;
         } else {
-          // XD
           const handle = fileData.handle;
           if (!handle) {
             logUpdate(`No handle for ${fileData.name}`, "error");
